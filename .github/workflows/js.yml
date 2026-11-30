@@ -21,7 +21,7 @@ permissions:
 
 jobs:
   js:
-    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     defaults:
       run:
         shell: bash
