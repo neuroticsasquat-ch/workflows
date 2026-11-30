@@ -150,6 +150,19 @@ jobs:
   `image-publish.yml` below). Otherwise it is skipped on every push where a
   filter matched nothing.
 
+## The `runner` input
+
+`python.yml`, `js.yml` and `image-check.yml` take a `runner` input: the
+`runs-on` label for the workflow's job. It is one label, and any label
+`runs-on` accepts will do. Left out or empty, the job runs on `ubuntu-latest`,
+so a caller that doesn't pass it is unchanged.
+
+`dependency-branch.yml`, `digest.yml` and `image-publish.yml` don't take it.
+They always run on GitHub's runners.
+
+The decision record is ADR-0009 in the ops repo
+(`docs/adr/0009-private-repo-ci-runs-on-a-self-hosted-runner.md`).
+
 ## `python.yml`
 
 CI for a uv-managed Python project. Repo specifics (lint and typecheck paths,
@@ -161,6 +174,7 @@ bare commands.
 | `working-directory` | `.` | Where `pyproject.toml`, `uv.lock` and `.python-version` live. |
 | `postgres` | `""` | Postgres major to run as a service (`"16"`, `"17"`, `"18"`); empty means no service. Credentials `root`/`root`, database `postgres`, `localhost:5432`. |
 | `typechecker` | `pyright` | `pyright` or `ty`. |
+| `runner` | `ubuntu-latest` | The `runs-on` label for the workflow's job. Empty means `ubuntu-latest`. |
 
 Setup, in order: checkout; `setup-uv` (cache keyed on that `uv.lock`); load
 `.github/ci/env`; `uv sync --locked` (the `dev` group installs by default);
@@ -197,6 +211,7 @@ the project's package scripts; the workflow only runs them.
 | Input | Default | Meaning |
 |---|---|---|
 | `working-directory` | `.` | Where `package.json`, `pnpm-lock.yaml` and `.node-version` live. |
+| `runner` | `ubuntu-latest` | The `runs-on` label for the workflow's job. Empty means `ubuntu-latest`. |
 
 Setup, in order: checkout; `pnpm/action-setup` (pnpm from `packageManager`);
 `setup-node` (Node from `.node-version`, pnpm cache keyed on that
@@ -235,6 +250,7 @@ run as root, and runs the repo's smoke test against it. Publishing is
 | `platforms` | `linux/amd64` | The platform to build for. One only: the image is loaded into the runner's Docker. |
 | `build-args` | `""` | Multiline `KEY=value`. |
 | `allow-root` | `false` | Skip the non-root check. |
+| `runner` | `ubuntu-latest` | The `runs-on` label for the workflow's job. Empty means `ubuntu-latest`. |
 
 Setup, in order: checkout; `docker/setup-buildx-action`;
 `docker/build-push-action` with `push: false`, `load: true`, the tag
@@ -514,6 +530,9 @@ reusable workflow has a job there that calls it by local path
 | `js-pnpm` | `fixtures/js-pnpm` | pnpm and Node from `packageManager` and `.node-version`; oxlint, `tsc -b`, vitest, `vite build` |
 | `image-docker` | `fixtures/docker` | the last stage, which runs as a non-root user; `build-args`; `.github/ci/smoke.sh` runs the image's CLI |
 | `image-docker-allow-root` | `fixtures/docker` | an explicit `file`, `target: runtime-root` (no `USER` line), `allow-root: true` |
+| `python-plain-runner` | `fixtures/python-plain` | `runner`, in two legs: `ubuntu-24.04`, and an empty value |
+| `js-pnpm-runner` | `fixtures/js-pnpm` | the same two legs for `js.yml` |
+| `image-docker-runner` | `fixtures/docker` | the same two legs for `image-check.yml` |
 | `publish` | `fixtures/docker` | `image-publish.yml`, called the way a caller calls it (after `ci`, push to `main` only), pushing `ghcr.io/neuroticsasquat-ch/workflows-fixture` |
 
 `dependency-branch.yml` can't be called here: it needs the app's private key.
@@ -537,6 +556,11 @@ A job that calls a reusable workflow can't take `continue-on-error`, so the
 failing cases (a root image without `allow-root`, a smoke script that exits 1)
 aren't in the harness. They are checked on a throwaway PR when the workflow
 changes.
+
+The `runner-labels` job reads each job's `runs-on` labels from the API and
+fails unless the `ubuntu-24.04` legs ran on `ubuntu-24.04` and the empty legs
+ran on `ubuntu-latest`, as did `python-plain`, `js-pnpm` and `image-docker`,
+which don't pass the input. A job missing from the answer fails it too.
 
 The harness also holds the gate self-test, which checks `actions/gate` on
 success, skipped, failed and cancelled jobs. Every job except `publish` ends

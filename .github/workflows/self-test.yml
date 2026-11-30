@@ -111,6 +111,102 @@ jobs:
       build-args: FIXTURE_VERSION=1.2.3
       allow-root: true
 
+  # --- The runner input -------------------------------------------------------
+  # Each workflow that takes `runner`, called once with a label and once with an
+  # empty value, which must mean ubuntu-latest. runner-labels then asserts where
+  # every leg ran. The label is ubuntu-24.04 because it differs from the
+  # default: passing ubuntu-latest would stay green if a workflow ignored the
+  # input. Bump it by hand when GitHub retires that image.
+
+  python-plain-runner:
+    name: python-plain-runner (${{ matrix.case }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { case: explicit, runner: ubuntu-24.04 }
+          - { case: empty, runner: "" }
+    uses: ./.github/workflows/python.yml
+    with:
+      working-directory: fixtures/python-plain
+      runner: ${{ matrix.runner }}
+
+  js-pnpm-runner:
+    name: js-pnpm-runner (${{ matrix.case }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { case: explicit, runner: ubuntu-24.04 }
+          - { case: empty, runner: "" }
+    uses: ./.github/workflows/js.yml
+    with:
+      working-directory: fixtures/js-pnpm
+      runner: ${{ matrix.runner }}
+
+  image-docker-runner:
+    name: image-docker-runner (${{ matrix.case }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { case: explicit, runner: ubuntu-24.04 }
+          - { case: empty, runner: "" }
+    uses: ./.github/workflows/image-check.yml
+    with:
+      name: fixture-docker
+      context: fixtures/docker
+      build-args: FIXTURE_VERSION=1.2.3
+      runner: ${{ matrix.runner }}
+
+  # Where the runner cases ran, read from the jobs API, which reports each
+  # job's runs-on labels, called jobs included. python-plain, js-pnpm and
+  # image-docker are the cases that omit the input. A job missing from the
+  # answer fails the check too: it must not pass silently.
+  runner-labels:
+    needs:
+      - python-plain
+      - js-pnpm
+      - image-docker
+      - python-plain-runner
+      - js-pnpm-runner
+      - image-docker-runner
+    runs-on: ubuntu-latest
+    permissions: { actions: read }
+    steps:
+      - name: Each job ran on the label its caller chose
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | {name, labels}')
+          failed=0
+          printf '%-40s %s\n' job labels
+          # <expected label> <job name, as the API reports it>
+          while read -r want name; do
+            got=$(jq -rs --arg name "$name" \
+              'map(select(.name == $name)) | if length == 0 then "(no such job)" else .[0].labels | join(",") end' <<<"$jobs")
+            printf '%-40s %s\n' "$name" "$got"
+            if [[ $got == "(no such job)" ]]; then
+              echo "::error title=runner-labels::this run has no job named $name"
+              failed=1
+            elif [[ $got != "$want" ]]; then
+              echo "::error title=runner-labels::$name ran on ${got:-no label}, expected $want"
+              failed=1
+            fi
+          done <<'EXPECTED'
+          ubuntu-latest python-plain / python
+          ubuntu-latest js-pnpm / js
+          ubuntu-latest image-docker / image
+          ubuntu-24.04 python-plain-runner (explicit) / python
+          ubuntu-24.04 js-pnpm-runner (explicit) / js
+          ubuntu-24.04 image-docker-runner (explicit) / image
+          ubuntu-latest python-plain-runner (empty) / python
+          ubuntu-latest js-pnpm-runner (empty) / js
+          ubuntu-latest image-docker-runner (empty) / image
+          EXPECTED
+          exit "$failed"
+
   # --- Mixed repo -----------------------------------------------------------
   # The README's mixed-repo caller (closinglineup, fundlens), with this repo's
   # paths: Python in backend/, pnpm in frontend/, each gated on a path filter,
@@ -241,6 +337,10 @@ jobs:
       - js-pnpm
       - image-docker
       - image-docker-allow-root
+      - python-plain-runner
+      - js-pnpm-runner
+      - image-docker-runner
+      - runner-labels
       - mixed-changes
       - mixed-python
       - mixed-js

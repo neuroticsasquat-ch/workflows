@@ -11,13 +11,17 @@ on:
         description: Where package.json, pnpm-lock.yaml and .node-version live.
         type: string
         default: "."
+      runner:
+        description: The runs-on label for the workflow's job. Empty means ubuntu-latest.
+        type: string
+        default: ubuntu-latest
 
 permissions:
   contents: read
 
 jobs:
   js:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     defaults:
       run:
         shell: bash
