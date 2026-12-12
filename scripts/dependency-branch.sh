@@ -2,7 +2,7 @@
 # The steps behind dependency-branch.yml: keep the dependency branch current with main, auto-merge
 # Dependabot PRs into it, keep the promotion PR to main open, and merge it and security updates.
 #
-#   scripts/dependency-branch.sh [--branch updates/dependencies] [--base main] [--dry-run] [--auto-promote] [--window "Sat 10:00-18:00 America/New_York"] [--now 2026-11-07T15:00:00Z]
+#   scripts/dependency-branch.sh [--branch updates/dependencies] [--base main] [--dry-run] [--auto-promote] [--window "Sat 08:00-18:00 America/New_York"] [--now 2026-11-07T15:00:00Z]
 #
 # Runs in a clone whose `origin` is the repo, with `gh` logged in for that repo (GH_TOKEN and
 # GH_REPO in the workflow). In the workflow both act as the automation app, the integration
@@ -52,7 +52,7 @@ BRANCH=updates/dependencies
 BASE=main
 DRY_RUN=false
 AUTO_PROMOTE=false
-WINDOW='Sat 10:00-18:00 America/New_York'
+WINDOW='Sat 08:00-18:00 America/New_York'
 NOW=
 PROMOTION_TITLE='chore(deps): promote dependency updates'
 DEPENDABOT=app/dependabot
@@ -185,7 +185,7 @@ hold_reason() { reasons="${reasons:+$reasons }$1"; }
 day_re='(Mon|Tue|Wed|Thu|Fri|Sat|Sun)'
 time_re='([01][0-9]|2[0-3]):([0-5][0-9])'
 if ! [[ $WINDOW =~ ^$day_re\ $time_re-$time_re\ ([A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*)$ ]]; then
-  fatal "malformed window '$WINDOW': expected '<Day> <HH:MM>-<HH:MM> <IANA zone>', e.g. 'Sat 10:00-18:00 America/New_York'"
+  fatal "malformed window '$WINDOW': expected '<Day> <HH:MM>-<HH:MM> <IANA zone>', e.g. 'Sat 08:00-18:00 America/New_York'"
 fi
 window_day=${BASH_REMATCH[1]}
 window_start=$((10#${BASH_REMATCH[2]} * 60 + 10#${BASH_REMATCH[3]}))

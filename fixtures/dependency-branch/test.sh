@@ -500,15 +500,15 @@ promotion_pr "$TIP" "" CLEAN
 run_script --dry-run --auto-promote --now "$FRIDAY"
 expect_promotion "hold 30 major ci-pending outside-window" "(dry run)"
 
-# The same local time, 10:30, inside the window in EDT and in EST; and 14:30 UTC, which is 10:30
-# in EDT, is 09:30 in EST, before the window opens.
+# The same local time, 08:30, inside the window in EDT and in EST; and 12:30 UTC, which is 08:30
+# in EDT, is 07:30 in EST, before the window opens.
 promotion_case dst
-run_script --dry-run --auto-promote --now 2026-10-31T14:30:00Z
-expect_promotion "promote 30" "(dry run, 10:30 EDT)"
-run_script --dry-run --auto-promote --now 2026-11-07T15:30:00Z
-expect_promotion "promote 30" "(dry run, 10:30 EST)"
-run_script --dry-run --auto-promote --now 2026-11-07T14:30:00Z
-expect_promotion "hold 30 outside-window" "(dry run, 09:30 EST)"
+run_script --dry-run --auto-promote --now 2026-10-31T12:30:00Z
+expect_promotion "promote 30" "(dry run, 08:30 EDT)"
+run_script --dry-run --auto-promote --now 2026-11-07T13:30:00Z
+expect_promotion "promote 30" "(dry run, 08:30 EST)"
+run_script --dry-run --auto-promote --now 2026-11-07T12:30:00Z
+expect_promotion "hold 30 outside-window" "(dry run, 07:30 EST)"
 
 # --- 5. Security updates ---------------------------------------------------------
 

@@ -362,7 +362,7 @@ and a green `ci` from the app like anyone else.
 | Input / secret | Default | Meaning |
 |---|---|---|
 | `auto-promote` | `false` | Merge the promotion PR, and green security updates, when the guards hold (steps 4 and 5). Off, nothing is ever merged into `main`. Every adopter except fundlens passes `true`. |
-| `window` | `Sat 10:00-18:00 America/New_York` | When `auto-promote` may merge: `<Day> <HH:MM>-<HH:MM> <IANA zone>`, evaluated in that zone (DST included), start inclusive, end exclusive, within one day (so the latest end is `23:59`). A malformed window or unknown zone fails the run. |
+| `window` | `Sat 08:00-18:00 America/New_York` | When `auto-promote` may merge: `<Day> <HH:MM>-<HH:MM> <IANA zone>`, evaluated in that zone (DST included), start inclusive, end exclusive, within one day (so the latest end is `23:59`). A malformed window or unknown zone fails the run. |
 | `app-client-id` | the app's client ID | Public, so it's the default. |
 | secret `app-private-key` | required | The app's private key, from `AUTOMATION_APP_PRIVATE_KEY`. Pass it explicitly: `secrets: inherit` doesn't cross owners. |
 
@@ -423,8 +423,8 @@ out `updates/dependencies` with full history using it. It checks out
    none of `opted-out`, `major`, `ci-red`, `ci-pending` or `outside-window`
    holds, `major` including a PR with no Dependabot commit to read metadata
    from. A held one is left alone. The `main` ruleset still applies, since
-   the app doesn't bypass it. After such a merge, the next scheduled run syncs
-   `main` into the branch.
+   the app doesn't bypass it. After such a merge, the push to `main` starts a
+   run that syncs `main` into the branch.
 
 The action list goes to the step summary, including `promote <n>`,
 `hold <n> <reason>...`, `security-merge <n>` and `security-hold <n> <reason>...`.
@@ -438,10 +438,15 @@ The caller, `.github/workflows/dependencies.yml`:
 name: dependencies
 on:
   push:
-    branches: [updates/dependencies]
+    branches: [main, updates/dependencies]
+  # Not `pull_request`: a run Dependabot starts gets no Actions secrets, so no app key.
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: ["dependabot/**", updates/dependencies]
   schedule:
-    - cron: "0 11 * * *"         # daily, before Dependabot's Saturday 09:00 ET run
-    - cron: "*/30 13-23 * * 6"   # every 30 min on Saturdays, covering the window in EST and EDT
+    - cron: "17 11 * * *"        # daily, before Dependabot's Saturday 08:00 ET run
+    - cron: "7,37 12-23 * * 6"   # twice an hour on Saturdays, covering the window in EST and EDT
   workflow_dispatch:
 permissions:
   contents: read
@@ -457,9 +462,20 @@ jobs:
       app-private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
 ```
 
-- The `push` trigger reacts to a Dependabot PR merging, so the promotion PR's
-  body is current within minutes. The schedules catch everything else, such
-  as `main` moving.
+- Events start it, not the clock. GitHub starts a scheduled run hours late:
+  on four Saturdays in late 2026 the first run came between 11:48 and 14:00
+  ET, and two or three of the 22 due ran at all.
+  - A push to `main` syncs the branch.
+  - `ci` finishing on a `dependabot/**` branch merges that PR. It is
+    `workflow_run`, not `pull_request`, because a run Dependabot starts gets
+    no Actions secrets. The `ci` workflow must be named `ci`.
+  - A push to `updates/dependencies`, which a merged Dependabot PR is, opens
+    or updates the promotion PR.
+  - `ci` finishing on `updates/dependencies` promotes it, inside the window.
+- The schedules are a backstop. They sit off the hour and the half hour,
+  where GitHub's delays are worst.
+- Dependabot runs on Saturday at 08:00 America/New_York
+  (`.github/dependabot.yml`), when the default window opens.
 - One run at a time, never cancelled. Two runs pushing the same sync would
   race.
 - The repo needs *Allow auto-merge* on, the app installed, the
