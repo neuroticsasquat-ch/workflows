@@ -145,6 +145,10 @@ write() {
 # The query is written out rather than left to `gh pr list --json statusCheckRollup`, because
 # gh's own rollup query asks for checkSuite.workflowRun, which needs the Actions: read permission
 # the app doesn't have (it fails with "Resource not accessible by integration").
+# A commit's `author`, a plain field, stands in for gh's `authors` connection: nested under 100
+# PRs of 100 commits that connection made a query cost 103 rate-limit points, and at three queries
+# a run the app's 5,000 an hour ran out once every caller's runs came at the same time. With
+# `author` a query costs 3.
 # shellcheck disable=SC2016 # GraphQL variables, not shell ones.
 PR_QUERY='
 query($owner: String!, $name: String!, $base: String!, $head: String) {
@@ -154,7 +158,7 @@ query($owner: String!, $name: String!, $base: String!, $head: String) {
         number body headRefOid mergeStateStatus
         author { __typename login }
         autoMergeRequest { enabledAt }
-        commits(last: 100) { nodes { commit { oid messageBody authors(first: 10) { nodes { name } } } } }
+        commits(last: 100) { nodes { commit { oid messageBody author { name } } } }
         head: commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
           __typename
           ... on CheckRun { name status conclusion }
@@ -172,7 +176,7 @@ open_prs_into() {
   gh api graphql "${args[@]}" | jq '[.data.repository.pullRequests.nodes[] | {
     number, body, headRefOid, mergeStateStatus, autoMergeRequest,
     author: {login: (if .author.__typename == "Bot" then "app/\(.author.login)" else .author.login end)},
-    commits: [.commits.nodes[].commit | {oid, messageBody, authors: .authors.nodes}],
+    commits: [.commits.nodes[].commit | {oid, messageBody, authors: [.author | select(. != null)]}],
     statusCheckRollup: (.head.nodes[0].commit.statusCheckRollup.contexts.nodes // [])
   }]'
 }
