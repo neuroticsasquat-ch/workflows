@@ -14,6 +14,9 @@ case "$1 $2" in
     if [[ $args == *checkSuite* ]]; then
       echo "fake gh: the query asks for checkSuite, which needs Actions: read" >&2
       exit 1
+    elif [[ $args == *"authors("* ]]; then
+      echo "fake gh: the query asks for the authors connection, which costs 100 rate-limit points" >&2
+      exit 1
     elif [[ $args == *" head="* ]]; then
       file=$dir/promotion.json
     elif [[ $args == *" base=main"* ]]; then
@@ -27,7 +30,7 @@ case "$1 $2" in
       author: (.author.login | if . == null then null
                elif startswith("app/") then {__typename: "Bot", login: ltrimstr("app/")}
                else {__typename: "User", login: .} end),
-      commits: {nodes: [.commits[]? | {commit: {oid, messageBody, authors: {nodes: .authors}}}]},
+      commits: {nodes: [.commits[]? | {commit: {oid, messageBody, author: (.authors[0] // null)}}]},
       head: {nodes: [{commit: {statusCheckRollup:
         (if (.statusCheckRollup // []) == [] then null else {contexts: {nodes: .statusCheckRollup}} end)}}]}
     }]}}}}'
