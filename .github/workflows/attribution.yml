@@ -1,0 +1,18 @@
+# Removes the footer Claude Code adds to PR descriptions.
+name: attribution
+
+on:
+  pull_request:
+    types: [opened, reopened, edited]
+
+# One at a time for each PR. Never cancelled: a newer edit waits its turn.
+concurrency:
+  group: attribution-${{ github.event.pull_request.number }}
+
+permissions:
+  contents: read
+
+jobs:
+  strip:
+    permissions: { contents: read, pull-requests: write }
+    uses: ./.github/workflows/strip-attribution.yml
