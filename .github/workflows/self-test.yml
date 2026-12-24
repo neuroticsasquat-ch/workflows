@@ -63,6 +63,17 @@ jobs:
           persist-credentials: false
       - run: fixtures/digest/test.sh
 
+  # strip-attribution.yml's step: each form of the footer, look-alikes that must
+  # stay, and the save, against a stand-in gh. attribution.yml calls the
+  # workflow itself on this repo's own PRs.
+  strip-attribution:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: fixtures/strip-attribution/test.sh
+
   # --- Fixture harness -------------------------------------------------------
   # Each reusable workflow is called here by local path, against a small project
   # under fixtures/, and every such job is listed in `ci`'s needs.
@@ -331,6 +342,7 @@ jobs:
       - scripts
       - dependency-branch
       - digest
+      - strip-attribution
       - python-plain
       - python-plain-ty
       - python-postgres-alembic

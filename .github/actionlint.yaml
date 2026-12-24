@@ -6,3 +6,6 @@ paths:
   .github/workflows/dependency-branch.yml:
     ignore:
       - 'property "workflow_(repository|sha)" is not defined in object type'
+  .github/workflows/strip-attribution.yml:
+    ignore:
+      - 'property "workflow_(repository|sha)" is not defined in object type'

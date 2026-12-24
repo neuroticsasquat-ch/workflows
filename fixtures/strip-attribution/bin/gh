@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# A stand-in for gh, for test.sh. Serves the PR in $FAKE_GH_DIR/pr.json, saves a PATCH into it, and
+# appends each PATCH to $FAKE_GH_DIR/patches.log.
+set -euo pipefail
+
+pr=${FAKE_GH_DIR:?FAKE_GH_DIR is not set}/pr.json
+
+case "$*" in
+  "api repos/o/r/pulls/7 --jq .body // \"\"")
+    jq -r '.body // ""' "$pr"
+    ;;
+  "api --method PATCH repos/o/r/pulls/7 --input - --silent")
+    patch=$(cat)
+    echo "$patch" | jq -c . >>"$FAKE_GH_DIR/patches.log"
+    jq --argjson patch "$patch" '. + $patch' "$pr" >"$pr.new"
+    mv "$pr.new" "$pr"
+    ;;
+  *)
+    echo "fake gh: unexpected call: gh $*" >&2
+    exit 1
+    ;;
+esac
