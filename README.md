@@ -92,6 +92,44 @@ jobs:
 reports as `<caller> / <called>` (`ci / gate`), and the rulesets require exactly
 `ci`. That's why the gate is a composite action and not a reusable workflow.
 
+### When the checks run
+
+The checks run on pull requests only. `main` takes changes only through a PR
+with a green `ci`, so running them again after the merge repeats that run. Two
+PRs that pass alone and fail together show on the next PR's run.
+
+A repo that publishes nothing has no push trigger:
+
+```yaml
+on:
+  pull_request:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+```
+
+A repo with a `publish` job, or with a deploy that waits for `ci` on `main`,
+keeps the push trigger, because removing it would silently stop the publish or
+the deploy. Its checks are skipped there instead:
+
+```yaml
+on:
+  pull_request:
+  push:
+    branches: [main]
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  python:
+    if: github.event_name == 'pull_request'
+    uses: neuroticsasquat-ch/workflows/.github/workflows/python.yml@v1
+```
+
+Every job except `ci` and `publish` gets that `if:`. A job that needs a skipped
+one, as `python` needs `changes` in a mixed repo, is skipped with it. On `main`
+the gate then passes on skipped jobs, and `publish` runs.
+
 ### Mixed repos
 
 A repo with Python in `backend/` and pnpm in `frontend/` adds a `changes` job
@@ -109,9 +147,9 @@ jobs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
     steps:
-      # Credentials stay persisted: on a push, paths-filter fetches the
-      # previous commit with git, which a private repo refuses anonymously.
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
       - id: filter
         uses: dorny/paths-filter@v4.0.3
         with:
@@ -143,12 +181,14 @@ jobs:
 - Each filter also matches `ci.yml`, so a change to the caller itself runs
   both jobs.
 - On a PR, paths-filter lists the PR's files through the API, which needs
-  `pull-requests: read`.
+  `pull-requests: read`. On a push it uses git instead, and in a private repo
+  its fetch of the previous commit fails without credentials. So in a repo that
+  keeps the push trigger, give `changes` the `if:` above.
 - `changes` is in `ci`'s needs too: if it fails, the jobs it gates are skipped,
   and only its own failure turns `ci` red.
 - A `publish` job after `ci` must test `needs.ci.result == 'success'` (see
-  `image-publish.yml` below). Otherwise it is skipped on every push where a
-  filter matched nothing.
+  `image-publish.yml` below). Otherwise it never runs, because the checks are
+  skipped on every push.
 
 ## The `runner` input
 
@@ -280,9 +320,9 @@ The repo contract:
 
 Pushes a repo's image to GHCR as `sha-<7>` (the commit's short SHA) and as
 `latest`, with no other tags. It replaces each repo's separate `image.yml`, and
-runs from the CI caller only after `ci` passed on that commit, so a red commit
-never becomes `latest`. The checks are `image-check.yml`'s, already run in
-`ci`; this workflow only builds and pushes.
+runs from the CI caller on push to `main`, only after `ci` passed. The checks,
+`image-check.yml`'s included, already ran on the PR, which can't merge while
+they are red; this workflow only builds and pushes.
 
 | Input | Default | Meaning |
 |---|---|---|
@@ -308,7 +348,7 @@ The caller runs it as a `publish` job in the same workflow as `ci`:
 
 ```yaml
 jobs:
-  # ... python, image (image-check.yml), ci ...
+  # ... python and image (image-check.yml), on pull requests only; ci ...
   publish:
     # Push to main only, never on a PR, and only when ci itself succeeded.
     if: ${{ !cancelled() && github.event_name == 'push' && needs.ci.result == 'success' }}
@@ -323,9 +363,8 @@ jobs:
 - `needs.ci.result == 'success'` is what holds a publish back: a red or
   cancelled `ci` skips `publish`. Test it explicitly. A condition without a
   status function gets an implicit `success()`, and for a job that is false
-  when *any* job upstream of `ci` was skipped, such as a path-filtered job or
-  self-test's `gate-input-skipped`. So `if: github.event_name == 'push'`
-  alone never publishes from a repo with a skipped job. `!cancelled()`
+  when *any* job upstream of `ci` was skipped, as every check is on `main`. So
+  `if: github.event_name == 'push'` alone never publishes. `!cancelled()`
   replaces the implicit `success()`.
 - The job-level `concurrency` runs publishes one at a time and never cancels a
   running one. It does not keep push order: publishes start as each commit's
@@ -337,9 +376,9 @@ jobs:
   publish queues, GitHub cancels the pending one, so that commit gets no
   `sha-` tag. That takes three merges within one publish's runtime, and
   `latest` still lands on the newest.
-- `latest` can lag. If a newer commit's `ci` fails, the green commit before it
-  was no longer the tip when it published, so `latest` stays where it was
-  until the next green commit.
+- `latest` can lag. If a newer commit's publish fails, the commit before it
+  may no longer have been the tip when it published, so `latest` stays where it
+  was until the next publish that succeeds.
 - The caller grants `packages: write`. Without it the run fails at startup.
 - Deploy steps after the publish (Azure, Tofu) stay caller jobs that need
   `publish`.
@@ -578,7 +617,10 @@ DISCORD_WEBHOOK=<url> scripts/digest.sh post <payloads.jsonl
 
 ## This repo's own CI
 
-`self-test.yml` runs on every PR and on push to `main`. It runs actionlint over
+`self-test.yml` runs in full on every PR and again on push to `main`. Callers
+skip that second run (*When the checks run*); this repo keeps it, because a
+release needs a green run on the commit being tagged ([RELEASING.md](RELEASING.md))
+and `publish` is only tested there. It runs actionlint over
 `.github/workflows/`, shellcheck over the scripts, and the fixture harness. Each
 reusable workflow has a job there that calls it by local path
 (`./.github/workflows/<name>.yml`) against a project in `fixtures/`:
